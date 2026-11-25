@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "daybed",
+	"version": "${version}",
+	"name": "Daybed",
+	"description": "Sleep in a bed at any time. During the day you sleep until dusk, at night until morning, and you wake up like vanilla.",
+	"authors": [
+		"Uipg9"
+	],
+	"license": "CC0-1.0",
+	"icon": "assets/daybed/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.brian.daybed.Daybed"
+		],
+		"fabric-gametest": [
+			"dev.brian.daybed.gametest.DaybedGameTests"
+		],
+		"fabric-client-gametest": [
+			"dev.brian.daybed.client.DaybedClientGameTest"
+		]
+	},
+	"mixins": [
+		"daybed.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
