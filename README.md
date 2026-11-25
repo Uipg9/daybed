@@ -1,6 +1,8 @@
+<p align="center"><img src="src/main/resources/assets/daybed/icon.png" width="128" alt="Daybed icon"></p>
+
 # Daybed
 
-Sleep in a bed at any time of day. A Fabric mod for Minecraft 26.3.
+Sleep in a bed at any time of day. Fabric mod for Minecraft 26.3 (Java 25, Mojang names). Requires Fabric API only. Singleplayer and server.
 
 - **During the day:** you sleep until dusk (time 12542, when monsters start to spawn), then wake up.
 - **At night:** you sleep until morning, like vanilla.

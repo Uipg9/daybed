@@ -7,6 +7,11 @@
 	"authors": [
 		"Uipg9"
 	],
+	"contact": {
+		"homepage": "https://github.com/Uipg9/daybed",
+		"sources": "https://github.com/Uipg9/daybed",
+		"issues": "https://github.com/Uipg9/daybed/issues"
+	},
 	"license": "CC0-1.0",
 	"icon": "assets/daybed/icon.png",
 	"environment": "*",
