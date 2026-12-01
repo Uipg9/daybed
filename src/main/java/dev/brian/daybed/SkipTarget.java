@@ -12,7 +12,11 @@ public final class SkipTarget {
 	/** Daytime ({@code [0, DUSK)}) skips to dusk the same day; otherwise to the next morning. */
 	public static long of(long totalTicks) {
 		long dayStart = Math.floorDiv(totalTicks, DAY_LENGTH) * DAY_LENGTH;
-		long timeOfDay = totalTicks - dayStart;
-		return timeOfDay < DUSK ? dayStart + DUSK : dayStart + DAY_LENGTH;
+		return isDaytime(totalTicks) ? dayStart + DUSK : dayStart + DAY_LENGTH;
+	}
+
+	/** True when the time of day is in {@code [0, DUSK)}, i.e. a skip from here goes to dusk. */
+	public static boolean isDaytime(long totalTicks) {
+		return Math.floorMod(totalTicks, DAY_LENGTH) < DUSK;
 	}
 }

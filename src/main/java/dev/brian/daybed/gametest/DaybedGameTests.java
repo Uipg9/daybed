@@ -22,9 +22,14 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Server gametests (run by {@code .\gradlew.bat build} via runGameTest).
@@ -36,7 +41,7 @@ public class DaybedGameTests {
 	private static final BlockPos BED = new BlockPos(2, 1, 2);
 	private static final Block RED_BED = Blocks.BED.pick(DyeColor.RED);
 
-	@GameTest(maxTicks = 1200)
+	@GameTest(maxTicks = 3000)
 	public void sleepAnyTime(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		Holder<WorldClock> clock = level.dimensionType().defaultClock().orElseThrow();
@@ -48,6 +53,7 @@ public class DaybedGameTests {
 		BlockPos bedAbs = helper.absolutePos(BED);
 		ServerPlayer[] survivor = new ServerPlayer[1];
 		ServerPlayer[] sleeper = new ServerPlayer[1];
+		ServerPlayer[] awake = new ServerPlayer[1];
 
 		helper.startSequence()
 			// 1. Migration: the old library's 101 goes back to 100; other values are left alone.
@@ -78,6 +84,11 @@ public class DaybedGameTests {
 				sleeper[0].snapTo(bedAbs.getX() + 0.5, bedAbs.getY(), bedAbs.getZ() + 1.5);
 				helper.useBlock(BED, sleeper[0]);
 				helper.assertTrue(sleeper[0].isSleeping(), "could not sleep at noon");
+				// Lying down at noon still sets the spawn point to the bed (foot or head half).
+				ServerPlayer.RespawnConfig respawn = sleeper[0].getRespawnConfig();
+				helper.assertTrue(respawn != null, "no spawn point after sleeping at noon");
+				helper.assertValueEqual(respawn.respawnData().dimension(), level.dimension(), "spawn dimension");
+				helper.assertTrue(respawn.respawnData().pos().distManhattan(bedAbs) <= 1, "spawn not at the bed: " + respawn.respawnData().pos());
 			})
 			// The mock player's connection is never ticked, so tick the player here (this runs Player.tick's
 			// "it's bright, wake up" check). It must stay asleep until the skip.
@@ -103,7 +114,58 @@ public class DaybedGameTests {
 				long t = timeOf(level, clock);
 				helper.assertTrue(t >= SkipTarget.DAY_LENGTH && t < SkipTarget.DAY_LENGTH + 50, "night skip landed at " + t);
 			})
-			.thenExecute(() -> level.getServer().getPlayerList().remove(sleeper[0]))
+			// 5. Rain at noon: the dusk skip still clears the weather (vanilla's wake-up path).
+			.thenExecuteAfter(5, () -> {
+				rules.set(GameRules.ADVANCE_WEATHER, true, level.getServer());
+				level.getWeatherData().setClearWeatherTime(0);
+				level.getWeatherData().setRaining(true);
+				level.getWeatherData().setRainTime(100000);
+				level.setRainLevel(1.0F);
+				setTime(level, clock, 6000);
+				helper.useBlock(BED, sleeper[0]);
+				helper.assertTrue(sleeper[0].isSleeping(), "could not sleep at noon in the rain");
+			})
+			.thenExecuteFor(110, () -> sleeper[0].doTick())
+			.thenWaitUntil(() -> {
+				helper.assertFalse(sleeper[0].isSleeping(), "still sleeping in the rain");
+				long t = timeOf(level, clock);
+				helper.assertTrue(t >= SkipTarget.DUSK && t < SkipTarget.DUSK + 50, "rainy day skip landed at " + t);
+				helper.assertFalse(level.getWeatherData().isRaining(), "weather not cleared by the skip");
+			})
+			// rainLevel fades out over a few seconds after the weather is cleared.
+			.thenWaitUntil(() -> helper.assertFalse(level.isRaining(), "still raining after the skip"))
+			// 6. advance_time off: the sleeper is woken but the clock does not move.
+			.thenExecuteAfter(5, () -> {
+				rules.set(GameRules.ADVANCE_TIME, false, level.getServer());
+				setTime(level, clock, 6000);
+				helper.useBlock(BED, sleeper[0]);
+				helper.assertTrue(sleeper[0].isSleeping(), "could not sleep at noon with advance_time off");
+			})
+			.thenExecuteFor(110, () -> sleeper[0].doTick())
+			.thenWaitUntil(() -> helper.assertFalse(sleeper[0].isSleeping(), "still sleeping with advance_time off"))
+			.thenExecute(() -> {
+				long t = timeOf(level, clock);
+				helper.assertTrue(t < 6200, "skipped with advance_time off, time " + t);
+				rules.set(GameRules.ADVANCE_TIME, true, level.getServer());
+			})
+			// 7. Two players, 100% needed: one sleeping at noon does not skip; the sleeper stays in bed.
+			.thenExecuteAfter(5, () -> {
+				rules.set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 100, level.getServer());
+				awake[0] = helper.makeMockServerPlayerInLevel();
+				setTime(level, clock, 6000);
+				helper.useBlock(BED, sleeper[0]);
+				helper.assertTrue(sleeper[0].isSleeping(), "could not sleep at noon with two players");
+			})
+			.thenExecuteFor(200, () -> {
+				sleeper[0].doTick();
+				helper.assertTrue(sleeper[0].isSleeping(), "sleeper woken with only half the players asleep");
+				long t = timeOf(level, clock);
+				helper.assertTrue(t < SkipTarget.DUSK, "skipped with only half the players asleep, time " + t);
+			})
+			.thenExecute(() -> {
+				level.getServer().getPlayerList().remove(awake[0]);
+				level.getServer().getPlayerList().remove(sleeper[0]);
+			})
 			.thenSucceed();
 	}
 
@@ -121,6 +183,29 @@ public class DaybedGameTests {
 		BedRule straw = ((AbstractBedBlock) Blocks.STRAW_BED).getBedRule(level, helper.absolutePos(new BlockPos(5, 1, 2)));
 		helper.assertValueEqual(bed.canSleep(), BedRule.Rule.ALWAYS, "red bed rule");
 		helper.assertValueEqual(straw.canSleep(), BedRule.Rule.WHEN_DARK, "straw bed rule");
+		helper.succeed();
+	}
+
+	/** A regular bed in the Nether still explodes when used (the relaxed rule never touches DESTROY_ON_USE). */
+	@GameTest
+	public void netherBedExplodes(GameTestHelper helper) {
+		ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+		helper.assertTrue(nether != null, "no Nether level");
+		// Above the bedrock roof: nothing but air around, so the explosion and its fire harm nothing.
+		BlockPos bedAbs = helper.absolutePos(BED);
+		BlockPos foot = new BlockPos(bedAbs.getX(), 200, bedAbs.getZ());
+		BlockPos head = foot.relative(Direction.NORTH);
+		BlockState footState = RED_BED.defaultBlockState().setValue(AbstractBedBlock.FACING, Direction.NORTH);
+		nether.setBlock(foot, footState, Block.UPDATE_ALL);
+		nether.setBlock(head, footState.setValue(AbstractBedBlock.PART, BedPart.HEAD), Block.UPDATE_ALL);
+		helper.assertTrue(nether.getBlockState(head).getBlock() == RED_BED, "bed not placed in the Nether");
+
+		ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		nether.getBlockState(foot).useWithoutItem(nether, player, new BlockHitResult(Vec3.atCenterOf(foot), Direction.UP, foot, false));
+		helper.assertFalse(player.isSleeping(), "slept in a Nether bed");
+		helper.assertFalse(nether.getBlockState(foot).getBlock() == RED_BED, "Nether bed foot still there");
+		helper.assertFalse(nether.getBlockState(head).getBlock() == RED_BED, "Nether bed head still there");
+		nether.getServer().getPlayerList().remove(player);
 		helper.succeed();
 	}
 

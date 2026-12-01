@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.injection.At;
 /**
  * Vanilla's sleep skip always jumps to the next morning. Daybed sends a daytime skip to dusk instead.
  * Only the target time changes: vanilla still wakes everyone and clears the weather right after.
+ * Vanilla's move always runs first, so a clock without the wake-up marker is left alone, and the
+ * night skip is vanilla's own.
  */
 @Mixin(ServerLevel.class)
 abstract class SleepSkipMixin {
@@ -25,7 +27,12 @@ abstract class SleepSkipMixin {
 	private ServerClockManager.MoveResult daybed$skipToDuskOrMorning(
 		ServerClockManager clocks, Holder<WorldClock> clock, ResourceKey<ClockTimeMarker> marker, Operation<ServerClockManager.MoveResult> original
 	) {
-		clocks.setTotalTicks(clock, SkipTarget.of(clocks.getInstance(clock).totalTicks()));
+		long start = clocks.getInstance(clock).totalTicks();
+		ServerClockManager.MoveResult result = original.call(clocks, clock, marker);
+		if (result == ServerClockManager.MoveResult.NO_TIME_MARKER_FOUND || !SkipTarget.isDaytime(start)) {
+			return result;
+		}
+		clocks.setTotalTicks(clock, SkipTarget.of(start));
 		return ServerClockManager.MoveResult.MOVED;
 	}
 }

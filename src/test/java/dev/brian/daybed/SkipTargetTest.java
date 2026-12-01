@@ -1,8 +1,11 @@
 package dev.brian.daybed;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class SkipTargetTest {
@@ -24,5 +27,17 @@ class SkipTargetTest {
 	})
 	void skipsToNextDuskOrMorning(long totalTicks, long expected) {
 		assertEquals(expected, SkipTarget.of(totalTicks));
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {0, 6000, 12541, 120000, 132541})
+	void daytimeIsBeforeDusk(long totalTicks) {
+		assertTrue(SkipTarget.isDaytime(totalTicks));
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {12542, 18000, 23999, 132542})
+	void nightIsDuskOnwards(long totalTicks) {
+		assertFalse(SkipTarget.isDaytime(totalTicks));
 	}
 }
